@@ -165,12 +165,34 @@ const PRESETS={'Classic standard':{},
   'Senza modificatore, cambi per ruolo':{defMod:{on:false,min:4,bands:[[6,1],[6.5,3],[7,6]]},cs:{P:0,D:0,C:0,A:0},formationChange:false}};
 const clone=o=>JSON.parse(JSON.stringify(o)),mk=over=>Object.assign(clone(RULES0),clone(over||{}));
 
-// ---------- private storage on this phone ----------
+// ---------- storage: this device + the visitor's own account ----------
 let store={teams:[],cur:null,tab:'giornata',out:{}};
 function load(){try{const s=JSON.parse(localStorage.getItem('fantaball-app')||'null');if(s&&s.teams)store={...store,...s}}catch(e){}
   if(!store.teams.length){store.teams=SEEDS.map((t,k)=>({id:'t'+k,name:t.name,players:t.ids,rules:mk(t.rules)}));store.cur=store.teams[0]?.id}
   for(const t of store.teams)t.rules=Object.assign(clone(RULES0),t.rules)}
-function save(){try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}}
+function save(){try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}cloudSave()}
+// Per-user cloud copy: doc data/users/<id>/fantaball, private to each signed-in visitor.
+let cloud={db:null,id:null,ready:false,busy:false,dirty:false,state:'local'};
+const syncMsg=()=>cloud.state==='cloud'?'Salvate sul tuo account Claude: le ritrovi su ogni dispositivo.':cloud.state==='wait'?'Collegamento al tuo account…':'Salvate solo su questo dispositivo (accedi a Claude per salvarle sul tuo account).';
+function cloudDoc(){return cloud.db.collection('data/users/'+cloud.id).doc('fantaball')}
+function cloudSave(){if(!cloud.ready)return;cloud.dirty=true;if(cloud.busy)return;cloud.busy=true;
+  setTimeout(async()=>{while(cloud.dirty){cloud.dirty=false;
+      try{await cloudDoc().set({v:1,json:JSON.stringify(store),at:Date.now()});cloud.state='cloud'}catch(e){console.warn('FantaBall cloud save failed',e)}}
+    cloud.busy=false},400)}
+async function cloudInit(){try{
+  const C=window.claude;if(!C||!C.use)return;cloud.state='wait';
+  const [db,user]=await Promise.all([C.use('db'),C.use('user')]);
+  if(!db||!user){cloud.state='local';render();return}
+  const id=await user.id();if(!id){cloud.state='local';render();return}
+  cloud.db=db;cloud.id=id;
+  const snap=await Promise.race([cloudDoc().get(),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
+  if(snap.exists){const d=snap.data();const s=JSON.parse(d.json||'null');
+    if(s&&Array.isArray(s.teams)){const tab=store.tab==='benvenuto'&&s.seen?'giornata':store.tab;store={teams:[],cur:null,tab:'giornata',out:{},...s,tab};for(const t of store.teams)t.rules=Object.assign(clone(RULES0),t.rules);
+      try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}}
+    cloud.ready=true;cloud.state='cloud'}
+  else if(snap.metadata&&snap.metadata.fromCache){cloud.state='local'}
+  else{cloud.ready=true;cloud.state='cloud'}
+  render()}catch(e){console.warn('FantaBall cloud unavailable',e);if(!cloud.ready)cloud.state='local';try{render()}catch(_){}}}
 const team=()=>store.teams.find(t=>t.id===store.cur)||store.teams[0];
 
 // ---------- outcomes ----------
@@ -359,7 +381,7 @@ let addRole='',addQ='';
 function toggleMine(id){const t=team();if(!t)return;const i=t.players.indexOf(id);if(i>=0)t.players.splice(i,1);else t.players.push(id);save()}
 function viewTeams(){const t=team(),S=S0();
   const counts=ROLES.map(r=>[r,t?t.players.filter(id=>byId.get(id)?.role===r).length:0]);
-  $('#view').innerHTML=hero('Le mie squadre','Squadre','Salvate solo su questo telefono. Tocca + per aggiungere, × per togliere.')+
+  $('#view').innerHTML=hero('Le mie squadre','Squadre',syncMsg()+' Tocca + per aggiungere, × per togliere.')+
   `<div class="sec-h"><span>Squadra</span></div><div class="teams">${store.teams.map(x=>`<button class="chipbtn" type="button" data-team="${x.id}" aria-pressed="${x.id===t?.id}">${esc(x.name)}</button>`).join('')}<button class="btn" type="button" id="newTeam">+ Nuova</button></div>
   ${t?`<div class="sec-h"><span>Nome</span></div><div class="grp"><div class="li"><input id="tname" class="inp" style="width:100%;text-align:left" value="${esc(t.name)}" aria-label="Nome squadra"></div></div>
   <div class="sec-h"><span>Rosa · ${t.players.length} giocatori</span><span>${counts.map(([r,c])=>`${r} ${c}/${t.rules.squad[r]}`).join(' · ')}</span></div>
@@ -508,7 +530,7 @@ function viewWelcome(){$('#view').innerHTML=`<section class="welcome"><div class
   <div class="sub">Simuliamo la prossima giornata di Serie A ${N.toLocaleString('it-IT')} volte, partita per partita, e ti diciamo chi schierare.</div>
   <div class="steps">
     <div class="step">${ICON.g}<div><b>Giocatori</b><span>Per ognuno: probabilità di prendere il voto, xFM (fantavoto atteso se gioca) e, separate, le probabilità di gol, assist e cartellini.</span></div></div>
-    <div class="step">${ICON.s}<div><b>Squadre</b><span>Crea la tua rosa aggiungendo i giocatori. Resta salvata solo su questo telefono.</span></div></div>
+    <div class="step">${ICON.s}<div><b>Squadre</b><span>Crea la tua rosa aggiungendo i giocatori. Se hai fatto l'accesso a Claude resta salvata sul tuo account, solo per te.</span></div></div>
     <div class="step">${ICON.r}<div><b>Regole</b><span>Imposta bonus, malus, modificatore difesa, cambio modulo e soglie dei gol della tua lega.</span></div></div>
     <div class="step">${ICON.f}<div><b>Giornata</b><span>La formazione migliore con le tue regole, i punti attesi e quanti gol fanta puoi fare. Scegli il criterio: punti, gol o rischio.</span></div></div>
   </div>
@@ -520,5 +542,5 @@ function viewWelcome(){$('#view').innerHTML=`<section class="welcome"><div class
 const VIEWS={giocatori:viewPlayers,squadre:viewTeams,regole:viewRules,giornata:viewRound,benvenuto:viewWelcome};
 function render(){if(!store.seen&&store.tab!=='benvenuto')store.tab='benvenuto';$('.tabs').hidden=store.tab==='benvenuto';const tab=VIEWS[store.tab]?store.tab:'giornata';document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));VIEWS[tab]()}
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;store.tab=b.dataset.tab;save();window.scrollTo(0,0);render()};
-load();if(location.hash&&VIEWS[location.hash.slice(1)])store.tab=location.hash.slice(1);render();
+load();if(location.hash&&VIEWS[location.hash.slice(1)])store.tab=location.hash.slice(1);render();cloudInit();
 </script>
