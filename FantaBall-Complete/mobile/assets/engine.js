@@ -281,7 +281,7 @@ function runSeason(c,opts={}){
     // per-world strength uncertainty, mean-preserving (log-normal with mean 1) unless teamSdMeanFix is off
     let tc=M.teamSdMeanFix?Math.exp(-M.teamSd*M.teamSd/2):1;
     teams.forEach((t,k)=>{att[k]=t.att*tc*Math.exp(normal(r)*M.teamSd);def[k]=t.def*tc*Math.exp(normal(r)*M.teamSd)});
-    players.forEach((p,i)=>{q[i]=Math.exp(normal(r)*M.playerSd);injured[i]=p.injuredFor||0;yellows[i]=p.yellows||0;banned[i]=0});
+    players.forEach((p,i)=>{q[i]=Math.exp(normal(r)*M.playerSd);injured[i]=p.injuredFor||0;yellows[i]=p.yellows||0;banned[i]=p.bannedFor||0});
     ri=0;
     for(let round of rounds){for(let [h,aw] of round){
       let ph=lineup(h),pa=lineup(aw);

@@ -163,6 +163,14 @@ def lineups_snapshot():
                                  'list': kind, 'start_pct': num(pct.group(1)) if pct else None})
     df = pd.DataFrame(rows)
     df.to_csv(out('fantacalcio', 'snapshots', f'probable_lineups_{datetime.date.today()}.csv'), index=False)
+    # Same page, per match: 'Squalificati' (suspended for the next round) and 'Diffidati' (one booking from a ban)
+    bans = []
+    for cls, kind in (('suspendeds', 'suspended'), ('cautioneds', 'cautioned')):
+        for sec in re.findall(rf'<section class="{cls}">(.*?)</section>', page, re.S):
+            for link in LINK.finditer(sec):
+                bans.append({'date': str(datetime.date.today()), 'team_slug': link.group(1), 'player_id': int(link.group(3)), 'list': kind})
+    pd.DataFrame(bans, columns=['date', 'team_slug', 'player_id', 'list']).drop_duplicates() \
+        .to_csv(out('fantacalcio', 'snapshots', f'suspensions_{datetime.date.today()}.csv'), index=False)
     return df
 
 

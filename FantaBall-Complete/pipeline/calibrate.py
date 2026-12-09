@@ -330,6 +330,7 @@ def build_league(season, as_of_round=0, verbose=False):
 
     # Injuries: FotMob fit with seasons before this one, matched to Fantacalcio ids
     inj = injuries_for(season, as_of_round, roster, teams, dates)
+    banned = suspended_now() if season == CURRENT else set()
 
     # Starters per role for each club (from its recent lineups), league average for others
     started = md[md.st == 1].merge(pr.drop_duplicates(['season', 'player_id'], keep='last')[['season', 'player_id', 'role']], on=['season', 'player_id'], how='left')
@@ -381,6 +382,7 @@ def build_league(season, as_of_round=0, verbose=False):
                         'yellow': round(rate('yellow'), 4),
                         'injuryRisk': round(ij.get('injuryRisk', inj['_default_risk']), 5), 'injuryGames': round(ij.get('injuryGames', inj['_default_games']), 3),
                         'injuredFor': int(ij.get('injuredFor', 0)),
+                        'bannedFor': int(pid in banned),
                         'yellows': int(v[(v.season == season) & (v.player_id == pid)].yellow.sum()) if as_of_round else 0})
     model['injuryDispersion'] = round(inj['_k'], 3)
     for t in tstr:
@@ -388,6 +390,15 @@ def build_league(season, as_of_round=0, verbose=False):
     if verbose:
         print(season, 'as of round', as_of_round, '| teams', len(teams), '| players', len(players), '| model', {k: v_ for k, v_ in model.items() if k not in ('voteByProvider', 'vote')})
     return {'season': season, 'as_of_round': as_of_round, 'teams': tstr, 'players': players, 'fixtures': rounds, 'round_dates': dates, 'model': model}
+
+
+def suspended_now():
+    """Fantacalcio ids suspended for the next round, from the latest 'Squalificati' list of the probable-lineups page."""
+    snaps = sorted((RAW / 'fantacalcio' / 'snapshots').glob('suspensions_*.csv'))
+    if not snaps:
+        return set()
+    s = pd.read_csv(snaps[-1])
+    return set(s[s.list == 'suspended'].player_id.astype(int))
 
 
 def injuries_for(season, as_of_round, roster, teams, dates):
