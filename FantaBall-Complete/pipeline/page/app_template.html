@@ -546,7 +546,8 @@ const APP_URL='https://claude.ai/artifact/EEsYNhFqJj8rTzcFs1NZnj',APP_SLUG='6b36
 const WIDGET_PROMPT=`Crea un widget per la Home Screen del mio iPhone con la formazione migliore per la prossima giornata di Serie A delle mie squadre nella FantaBall App (artifact ${APP_URL}, slug ${APP_SLUG}).
 - Le mie squadre sono salvate nell'app sul mio account: leggile con db_whoami e db_get data/users/<il mio id>/fantaball (campo json: teams e crit, il criterio scelto per ogni squadra).
 - Calcola la formazione con il codice dell'app stessa: salva index.html con read_file, esegui in node il blocco const DATA e il codice da "const M=DATA.meta" fino a "const pick=", poi best() e pick() con il mio criterio.
-- Il widget mostra modulo, punti attesi, gli 11 titolari sul campo, panchina e indisponibili, un pulsante per passare da una squadra all'altra e un pulsante che controlla gli aggiornamenti e mi dice se ce n'è uno, usando il calendario di Serie A su raw.githubusercontent.com (openfootball).
+- Il widget è tutto in italiano. Mostra modulo, punti attesi, gli 11 titolari sul campo, panchina e indisponibili, e un pulsante per scegliere tra tutte le squadre che ho salvato.
+- Mostra quando è stato aggiornato e per quale giornata, con un segnale di avviso se la formazione non è per la giornata in corso o la prossima. Un pulsante controlla gli aggiornamenti, con il calendario di Serie A su raw.githubusercontent.com (openfootball).
 - Crea un'attività programmata che ogni giorno controlla il calendario e rifà la formazione 2 giorni e 1 giorno prima di ogni giornata.`;
 function widgetSection(){return `<div class="sec-h"><span>Widget per iPhone</span></div>
   <div class="grp" style="padding:12px 14px;display:grid;gap:10px">
