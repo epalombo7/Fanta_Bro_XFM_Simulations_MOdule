@@ -167,18 +167,25 @@ const clone=o=>JSON.parse(JSON.stringify(o)),mk=over=>Object.assign(clone(RULES0
 
 // ---------- storage: this device + the visitor's own account ----------
 let store={teams:[],cur:null,tab:'giornata',out:{}};
+// lsOk: false when this browser refuses on-device storage (some private/embedded views).
+let lsOk=true;try{localStorage.setItem('fantaball-test','1');localStorage.removeItem('fantaball-test')}catch(e){lsOk=false}
 function load(){try{const s=JSON.parse(localStorage.getItem('fantaball-app')||'null');if(s&&s.teams)store={...store,...s}}catch(e){}
   if(!store.teams.length){store.teams=SEEDS.map((t,k)=>({id:'t'+k,name:t.name,players:t.ids,rules:mk(t.rules)}));store.cur=store.teams[0]?.id}
   for(const t of store.teams)t.rules=Object.assign(clone(RULES0),t.rules)}
-function save(){try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}cloudSave()}
+function save(){store.at=Date.now();try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}cloudSave()}
+// flush a pending cloud write when the page is hidden or closed
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&cloud.ready&&cloud.dirty)cloudSave(true)});
 // Per-user cloud copy: doc data/users/<id>/fantaball, private to each signed-in visitor.
 let cloud={db:null,id:null,ready:false,busy:false,dirty:false,state:'local'};
-const syncMsg=()=>cloud.state==='cloud'?'Salvate sul tuo account Claude: le ritrovi su ogni dispositivo.':cloud.state==='wait'?'Collegamento al tuo account…':'Salvate solo su questo dispositivo (accedi a Claude per salvarle sul tuo account).';
+const syncMsg=()=>cloud.state==='cloud'?'Salvate sul tuo account Claude: le ritrovi su ogni dispositivo.':cloud.state==='wait'?'Collegamento al tuo account…':cloud.state==='err'?'Salvataggio sul tuo account non riuscito, riprovo. Intanto restano su questo dispositivo.':lsOk?'Salvate su questo dispositivo. Per sicurezza usa "Copia codice" qui sotto e conservalo.':'<b>Attenzione:</b> questo browser non salva le squadre. Usa "Copia codice" qui sotto e conservalo, poi "Importa codice" alla prossima visita.';
 function cloudDoc(){return cloud.db.collection('data/users/'+cloud.id).doc('fantaball')}
-function cloudSave(){if(!cloud.ready)return;cloud.dirty=true;if(cloud.busy)return;cloud.busy=true;
-  setTimeout(async()=>{while(cloud.dirty){cloud.dirty=false;
-      try{await cloudDoc().set({v:1,json:JSON.stringify(store),at:Date.now()});cloud.state='cloud'}catch(e){console.warn('FantaBall cloud save failed',e)}}
-    cloud.busy=false},400)}
+function cloudSave(now){if(!cloud.ready)return;cloud.dirty=true;if(cloud.busy)return;cloud.busy=true;
+  setTimeout(async()=>{let fails=0;while(cloud.dirty){cloud.dirty=false;const was=cloud.state;
+      try{await cloudDoc().set({v:1,json:JSON.stringify(store),at:store.at||Date.now()});cloud.state='cloud';fails=0}
+      catch(e){console.warn('FantaBall cloud save failed',e);cloud.state='err';cloud.dirty=true;if(++fails>=3)break;await new Promise(r=>setTimeout(r,3000*fails))}
+      if(was!==cloud.state&&store.tab==='squadre')try{render()}catch(_){}}
+    cloud.busy=false;if(cloud.dirty)setTimeout(()=>cloudSave(),30000)},now?0:400)}
+let cloudTries=0;
 async function cloudInit(){try{
   const C=window.claude;if(!C||!C.use)return;cloud.state='wait';
   const [db,user]=await Promise.all([C.use('db'),C.use('user')]);
@@ -187,12 +194,14 @@ async function cloudInit(){try{
   cloud.db=db;cloud.id=id;
   const snap=await Promise.race([cloudDoc().get(),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
   if(snap.exists){const d=snap.data();const s=JSON.parse(d.json||'null');
+    // keep this device's copy if it was edited after the account copy (e.g. while offline or before linking)
+    if(store.at&&store.at>(s&&s.at||d.at||0)){cloud.ready=true;cloud.state='cloud';cloudSave(true);render();return}
     if(s&&Array.isArray(s.teams)){const tab=store.tab==='benvenuto'&&s.seen?'giornata':store.tab;store={teams:[],cur:null,tab:'giornata',out:{},...s,tab};for(const t of store.teams)t.rules=Object.assign(clone(RULES0),t.rules);
       try{localStorage.setItem('fantaball-app',JSON.stringify(store))}catch(e){}}
     cloud.ready=true;cloud.state='cloud'}
   else if(snap.metadata&&snap.metadata.fromCache){cloud.state='local'}
-  else{cloud.ready=true;cloud.state='cloud'}
-  render()}catch(e){console.warn('FantaBall cloud unavailable',e);if(!cloud.ready)cloud.state='local';try{render()}catch(_){}}}
+  else{cloud.ready=true;cloud.state='cloud';if(store.at)cloudSave(true)}
+  render()}catch(e){console.warn('FantaBall cloud unavailable',e);if(!cloud.ready){cloud.state='local';if(cloud.db&&++cloudTries<4)setTimeout(cloudInit,15000*cloudTries)}try{render()}catch(_){}}}
 const team=()=>store.teams.find(t=>t.id===store.cur)||store.teams[0];
 
 // ---------- outcomes ----------
